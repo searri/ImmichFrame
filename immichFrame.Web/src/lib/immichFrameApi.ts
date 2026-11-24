@@ -57,6 +57,8 @@ export type GeneralSettings = {
     imageFill?: boolean;
     playAudio?: boolean;
     layout?: string | null;
+    portraitPairMatching?: string | null;
+    portraitPairColorTolerance?: number;
     renewImagesDuration?: number;
     webcalendars?: string[] | null;
     refreshAlbumPeopleInterval?: number;
@@ -97,9 +99,13 @@ export type AccountTestResultDto = {
     version?: string | null;
 };
 export type AccountAlbumDto = {
-    id: string;
-    albumName: string;
+    id?: string;
+    albumName?: string | null;
     assetCount?: number | null;
+};
+export type AssetPreviewRequest = {
+    account?: ServerAccountSettings;
+    assetId?: string;
 };
 export type ExifResponseDto = {
     city?: string | null;
@@ -125,7 +131,7 @@ export type ExifResponseDto = {
     state?: string | null;
     timeZone?: string | null;
     additionalProperties?: {
-        [key: string]: any | null;
+        [key: string]: any;
     } | null;
 };
 export type UserResponseDto = {
@@ -136,7 +142,7 @@ export type UserResponseDto = {
     profileChangedAt: string;
     profileImagePath: string;
     additionalProperties?: {
-        [key: string]: any | null;
+        [key: string]: any;
     } | null;
 };
 export type PersonOtherResponseDto = {
@@ -145,7 +151,7 @@ export type PersonOtherResponseDto = {
     role: PersonUserRole;
     sharedById: string;
     additionalProperties?: {
-        [key: string]: any | null;
+        [key: string]: any;
     } | null;
 };
 export type PeopleUserResponseDto = {
@@ -157,7 +163,7 @@ export type PeopleUserResponseDto = {
     profileImagePath: string;
     role: PersonUserRole;
     additionalProperties?: {
-        [key: string]: any | null;
+        [key: string]: any;
     } | null;
 };
 export type PersonResponseDto = {
@@ -173,7 +179,7 @@ export type PersonResponseDto = {
     thumbnailPath: string;
     updatedAt?: string | null;
     additionalProperties?: {
-        [key: string]: any | null;
+        [key: string]: any;
     } | null;
 };
 export type AssetStackResponseDto = {
@@ -181,7 +187,7 @@ export type AssetStackResponseDto = {
     id: string;
     primaryAssetId: string;
     additionalProperties?: {
-        [key: string]: any | null;
+        [key: string]: any;
     } | null;
 };
 export type TagResponseDto = {
@@ -193,7 +199,7 @@ export type TagResponseDto = {
     updatedAt: string;
     value: string;
     additionalProperties?: {
-        [key: string]: any | null;
+        [key: string]: any;
     } | null;
 };
 export type AssetResponseDto = {
@@ -231,7 +237,7 @@ export type AssetResponseDto = {
     visibility: AssetVisibility;
     width?: number | null;
     additionalProperties?: {
-        [key: string]: any | null;
+        [key: string]: any;
     } | null;
 };
 export type AssetFaceResponseDto = {
@@ -245,21 +251,21 @@ export type AssetFaceResponseDto = {
     person?: PersonResponseDto;
     sourceType?: SourceType;
     additionalProperties?: {
-        [key: string]: any | null;
+        [key: string]: any;
     } | null;
 };
 export type AlbumUserResponseDto = {
     role: AlbumUserRole;
     user: UserResponseDto;
     additionalProperties?: {
-        [key: string]: any | null;
+        [key: string]: any;
     } | null;
 };
 export type ContributorCountResponseDto = {
     assetCount?: number;
     userId: string;
     additionalProperties?: {
-        [key: string]: any | null;
+        [key: string]: any;
     } | null;
 };
 export type AlbumResponseDto = {
@@ -280,7 +286,7 @@ export type AlbumResponseDto = {
     startDate?: string | null;
     updatedAt: string;
     additionalProperties?: {
-        [key: string]: any | null;
+        [key: string]: any;
     } | null;
 };
 export type ImageResponse = {
@@ -327,7 +333,7 @@ export type ClientSettingsDto = {
     layout?: string | null;
     language?: string | null;
     portraitPairMatching?: string | null;
-    portraitPairColorTolerance?: number | null;
+    portraitPairColorTolerance?: number;
 };
 export type IWeather = {
     location?: string | null;
@@ -418,6 +424,28 @@ export function getAccountAlbums(serverAccountSettings?: ServerAccountSettings, 
         ...opts,
         method: "POST",
         body: serverAccountSettings
+    }));
+}
+export function previewAsset(assetPreviewRequest?: AssetPreviewRequest, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.fetchBlob<{
+        status: 200;
+        data: Blob;
+    } | {
+        status: 400;
+        data: ProblemDetails;
+    } | {
+        status: 401;
+        data: ProblemDetails;
+    } | {
+        status: 404;
+        data: ProblemDetails;
+    } | {
+        status: 502;
+        data: ProblemDetails;
+    }>("/api/Admin/Settings/AssetPreview", oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: assetPreviewRequest
     }));
 }
 export function getAssets({ clientIdentifier }: {

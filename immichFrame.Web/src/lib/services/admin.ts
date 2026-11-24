@@ -36,6 +36,10 @@ export function getAccountAlbums(account: ServerAccountSettings) {
 	return api.getAccountAlbums(account, authOpts());
 }
 
+export function previewAccountAsset(account: ServerAccountSettings, assetId: string) {
+	return api.previewAsset({ account, assetId }, authOpts());
+}
+
 // Drop empty values so the server falls back to its defaults instead of
 // receiving empty strings / nulls for unset fields. The PUT replaces the whole
 // document, so an omitted key deserialises to the C# default.

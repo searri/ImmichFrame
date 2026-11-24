@@ -39,6 +39,11 @@ namespace ImmichFrame.WebApi.Controllers
         public long? AssetCount { get; set; }
     }
 
+    public class AssetPreviewRequest
+    {
+        public ServerAccountSettings Account { get; set; } = new();
+        public Guid AssetId { get; set; }
+    }
     [ApiController]
     [Route("api/[controller]")]
     [Authorize(AuthenticationSchemes = ImmichFrameAdminAuthenticationHandler.SchemeName)]
@@ -206,6 +211,77 @@ namespace ImmichFrame.WebApi.Controllers
             {
                 _logger.LogWarning("Failed to fetch albums for account {url}: {message}", account.ImmichServerUrl, ex.Message);
                 return Problem(detail: $"Could not load albums from Immich: {ex.Message}", statusCode: StatusCodes.Status502BadGateway);
+            }
+        }
+
+        [HttpPost("Settings/AssetPreview", Name = "PreviewAsset")]
+        [Produces("image/jpeg", "image/webp", "application/octet-stream")]
+        [ProducesResponseType(typeof(FileStreamResult), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status502BadGateway)]
+        public async Task<IActionResult> PreviewAsset(
+            [FromBody] AssetPreviewRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            try
+            {
+                request.Account.ValidateAndInitialize();
+            }
+            catch (Exception ex)
+            {
+                return Problem(detail: ex.Message, statusCode: StatusCodes.Status400BadRequest);
+            }
+
+            if (string.IsNullOrWhiteSpace(request.Account.ImmichServerUrl))
+            {
+                return Problem(detail: "Immich server URL is required.", statusCode: StatusCodes.Status400BadRequest);
+            }
+
+            if (!request.Account.ExcludedAssets.Contains(request.AssetId))
+            {
+                return Problem(
+                    detail: "Asset ID must be in the account blocklist.",
+                    statusCode: StatusCodes.Status400BadRequest);
+            }
+
+            try
+            {
+                var httpClient = _httpClientFactory.CreateClient(ImmichApiHttpClientExtensions.ImmichApiAccountClient);
+                httpClient.UseApiKey(request.Account.ApiKey);
+                var immichApi = new ImmichApi(request.Account.ImmichServerUrl, httpClient);
+
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                timeout.CancelAfter(TimeSpan.FromSeconds(15));
+                var preview = await immichApi.ViewAssetAsync(
+                    true, request.AssetId, string.Empty, AssetMediaSize.Preview, null, timeout.Token);
+
+                if (preview == null)
+                {
+                    return NotFound();
+                }
+
+                var contentType = preview.Headers.TryGetValue("Content-Type", out var contentTypes)
+                    ? contentTypes.FirstOrDefault()
+                    : null;
+                HttpContext.Response.RegisterForDispose(preview);
+                Response.Headers.CacheControl = "no-store";
+                return File(preview.Stream, contentType ?? "application/octet-stream");
+            }
+            catch (ApiException ex) when (ex.StatusCode == StatusCodes.Status404NotFound)
+            {
+                return NotFound();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(
+                    "Failed to fetch asset preview for account {url}: {message}",
+                    request.Account.ImmichServerUrl,
+                    ex.Message);
+                return Problem(
+                    detail: "Could not load image preview from Immich.",
+                    statusCode: StatusCodes.Status502BadGateway);
             }
         }
     }

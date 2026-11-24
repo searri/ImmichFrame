@@ -6,7 +6,7 @@
 	import { accountFields } from './admin-fields';
 	import SettingField from './setting-field.svelte';
 	import AlbumManager from './album-manager.svelte';
-
+	import ExcludedAssetPreview from './excluded-asset-preview.svelte';
 	interface Props {
 		account: ServerAccountSettings;
 		index: number;
@@ -54,7 +54,14 @@
 	<CardBody>
 		<div class="grid gap-x-8 sm:grid-cols-2">
 			{#each accountFields as field (field.key)}
-				<SettingField {field} target={account as Record<string, unknown>} />
+				{#if field.key === 'excludedAssets'}
+					<div class="col-span-full grid gap-x-8 lg:grid-cols-2">
+						<SettingField {field} target={account as Record<string, unknown>} />
+						<ExcludedAssetPreview {account} />
+					</div>
+				{:else}
+					<SettingField {field} target={account as Record<string, unknown>} />
+				{/if}
 			{/each}
 		</div>
 

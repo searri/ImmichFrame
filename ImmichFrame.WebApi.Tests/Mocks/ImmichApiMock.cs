@@ -64,6 +64,35 @@ namespace ImmichFrame.WebApi.Tests.Mocks
         }
 
         /// <summary>
+        /// Sets up the handler to answer a preview thumbnail request for the specified asset.
+        /// </summary>
+        public static Mock<HttpMessageHandler> WithThumbnail(
+            this Mock<HttpMessageHandler> handler,
+            Guid assetId,
+            byte[] content)
+        {
+            handler.Protected()
+                .Setup<Task<HttpResponseMessage>>(
+                    "SendAsync",
+                    ItExpr.Is<HttpRequestMessage>(req =>
+                        req.RequestUri!.ToString().Contains($"/assets/{assetId:D}/thumbnail")
+                        && req.RequestUri.Query.Contains("edited=true")
+                        && req.RequestUri.Query.Contains("size=preview")),
+                    ItExpr.IsAny<CancellationToken>()
+                )
+                .ReturnsAsync(() => new HttpResponseMessage
+                {
+                    StatusCode = HttpStatusCode.OK,
+                    Content = new ByteArrayContent(content)
+                    {
+                        Headers = { ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/jpeg") }
+                    }
+                });
+
+            return handler;
+        }
+
+        /// <summary>
         /// Registers the mock handler as the primary <see cref="HttpMessageHandler"/> for every named
         /// <see cref="System.Net.Http.HttpClient"/> created by <see cref="IHttpClientFactory"/>.
         /// </summary>

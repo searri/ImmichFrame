@@ -10,6 +10,7 @@ using ImmichFrame.WebApi.Tests.Mocks;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Moq;
+using Moq.Protected;
 using NUnit.Framework;
 
 namespace ImmichFrame.WebApi.Tests.Controllers
@@ -337,6 +338,71 @@ namespace ImmichFrame.WebApi.Tests.Controllers
             Assert.That((string)json[0]!["albumName"]!, Is.EqualTo("Family"));
             Assert.That((string)json[1]!["albumName"]!, Is.EqualTo("Vacation 2024"));
             Assert.That((string)json[1]!["id"]!, Is.EqualTo("11111111-1111-1111-1111-111111111111"));
+        }
+
+        [Test]
+        public async Task PreviewAsset_ReturnsBlocklistedThumbnail()
+        {
+            var assetId = Guid.Parse("33333333-3333-3333-3333-333333333333");
+            var imageBytes = new byte[] { 0xff, 0xd8, 0xff, 0xd9 };
+            var handler = new Mock<HttpMessageHandler>()
+                .WithServerVersion()
+                .WithThumbnail(assetId, imageBytes);
+            using var factory = new WebApplicationFactory<Program>()
+                .WithWebHostBuilder(builder => builder.ConfigureTestServices(
+                    services => services.UseMockHandler(handler)));
+            var client = factory.CreateClient();
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", AdminPassword);
+
+            var response = await client.PostAsJsonAsync("/api/Admin/Settings/AssetPreview", new
+            {
+                Account = new
+                {
+                    ImmichServerUrl = "http://mock-immich-server.com",
+                    ApiKey = "key123",
+                    ExcludedAssets = new[] { assetId }
+                },
+                AssetId = assetId
+            });
+
+            var returnedBytes = await response.Content.ReadAsByteArrayAsync();
+            Assert.Multiple(() =>
+            {
+                Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+                Assert.That(response.Content.Headers.ContentType?.MediaType, Is.EqualTo("image/jpeg"));
+                Assert.That(response.Headers.CacheControl?.NoStore, Is.True);
+                Assert.That(returnedBytes, Is.EqualTo(imageBytes));
+            });
+            handler.Protected().Verify(
+                "SendAsync",
+                Times.Once(),
+                ItExpr.Is<HttpRequestMessage>(request =>
+                    request.RequestUri!.ToString().Contains($"/assets/{assetId:D}/thumbnail")
+                    && request.RequestUri.Query.Contains("edited=true")
+                    && request.RequestUri.Query.Contains("size=preview")),
+                ItExpr.IsAny<CancellationToken>());
+        }
+
+        [Test]
+        public async Task PreviewAsset_ReturnsBadRequest_WhenAssetIsNotBlocklisted()
+        {
+            var requestedAssetId = Guid.Parse("33333333-3333-3333-3333-333333333333");
+            var client = CreateAdminClient();
+
+            var response = await client.PostAsJsonAsync("/api/Admin/Settings/AssetPreview", new
+            {
+                Account = new
+                {
+                    ImmichServerUrl = "http://mock-immich-server.com",
+                    ApiKey = "key123",
+                    ExcludedAssets = Array.Empty<Guid>()
+                },
+                AssetId = requestedAssetId
+            });
+
+            Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+            var json = JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
+            Assert.That((string)json["detail"]!, Is.EqualTo("Asset ID must be in the account blocklist."));
         }
 
         [Test]
