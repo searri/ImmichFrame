@@ -215,7 +215,7 @@ namespace ImmichFrame.WebApi.Controllers
         }
 
         [HttpPost("Settings/AssetPreview", Name = "PreviewAsset")]
-        [Produces("image/jpeg", "image/webp", "application/octet-stream")]
+        [Produces("image/jpeg", "image/webp", "application/octet-stream", "application/problem+json")]
         [ProducesResponseType(typeof(FileStreamResult), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
@@ -239,7 +239,7 @@ namespace ImmichFrame.WebApi.Controllers
                 return Problem(detail: "Immich server URL is required.", statusCode: StatusCodes.Status400BadRequest);
             }
 
-            if (!request.Account.ExcludedAssets.Contains(request.AssetId))
+            if (request.Account.ExcludedAssets?.Contains(request.AssetId) != true)
             {
                 return Problem(
                     detail: "Asset ID must be in the account blocklist.",

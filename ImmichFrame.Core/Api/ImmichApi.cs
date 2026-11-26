@@ -4,7 +4,7 @@
     {
         public ImmichApi(string url, HttpClient httpClient)
         {
-            BaseUrl = url + "/api";
+            BaseUrl = (url?.TrimEnd('/') ?? string.Empty) + "/api";
             _httpClient = httpClient;
             _settings = new Lazy<Newtonsoft.Json.JsonSerializerSettings>(CreateSerializerSettings);
         }

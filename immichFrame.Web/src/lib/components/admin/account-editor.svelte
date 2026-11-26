@@ -54,14 +54,7 @@
 	<CardBody>
 		<div class="grid gap-x-8 sm:grid-cols-2">
 			{#each accountFields as field (field.key)}
-				{#if field.key === 'excludedAssets'}
-					<div class="col-span-full grid gap-x-8 lg:grid-cols-2">
-						<SettingField {field} target={account as Record<string, unknown>} />
-						<ExcludedAssetPreview {account} />
-					</div>
-				{:else}
-					<SettingField {field} target={account as Record<string, unknown>} />
-				{/if}
+				<SettingField {field} target={account as Record<string, unknown>} />
 			{/each}
 		</div>
 
@@ -84,6 +77,10 @@
 
 		<div class="mt-6 border-t border-gray-200 dark:border-gray-700 pt-2">
 			<AlbumManager {account} />
+		</div>
+
+		<div class="mt-6 border-t border-gray-200 dark:border-gray-700 pt-2">
+			<ExcludedAssetPreview {account} />
 		</div>
 	</CardBody>
 </Card>

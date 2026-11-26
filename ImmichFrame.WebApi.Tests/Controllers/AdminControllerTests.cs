@@ -406,6 +406,62 @@ namespace ImmichFrame.WebApi.Tests.Controllers
         }
 
         [Test]
+        public async Task PreviewAsset_TrimsTrailingSlashOnImmichServerUrl()
+        {
+            var assetId = Guid.Parse("33333333-3333-3333-3333-333333333333");
+            var imageBytes = new byte[] { 0xff, 0xd8, 0xff, 0xd9 };
+            var handler = new Mock<HttpMessageHandler>()
+                .WithServerVersion()
+                .WithThumbnail(assetId, imageBytes);
+            using var factory = new WebApplicationFactory<Program>()
+                .WithWebHostBuilder(builder => builder.ConfigureTestServices(
+                    services => services.UseMockHandler(handler)));
+            var client = factory.CreateClient();
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", AdminPassword);
+
+            var response = await client.PostAsJsonAsync("/api/Admin/Settings/AssetPreview", new
+            {
+                Account = new
+                {
+                    ImmichServerUrl = "http://mock-immich-server.com/",
+                    ApiKey = "key123",
+                    ExcludedAssets = new[] { assetId }
+                },
+                AssetId = assetId
+            });
+
+            Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+            handler.Protected().Verify(
+                "SendAsync",
+                Times.Once(),
+                ItExpr.Is<HttpRequestMessage>(request =>
+                    request.RequestUri!.ToString().StartsWith("http://mock-immich-server.com/api/assets/")),
+                ItExpr.IsAny<CancellationToken>());
+        }
+
+        [Test]
+        public async Task PreviewAsset_ReturnsBadRequest_WhenExcludedAssetsIsNull()
+        {
+            var requestedAssetId = Guid.Parse("33333333-3333-3333-3333-333333333333");
+            var client = CreateAdminClient();
+
+            var response = await client.PostAsJsonAsync("/api/Admin/Settings/AssetPreview", new
+            {
+                Account = new
+                {
+                    ImmichServerUrl = "http://mock-immich-server.com",
+                    ApiKey = "key123",
+                    ExcludedAssets = (Guid[]?)null
+                },
+                AssetId = requestedAssetId
+            });
+
+            Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+            var json = JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
+            Assert.That(json["errors"]?["Account.ExcludedAssets"], Is.Not.Null);
+        }
+
+        [Test]
         public async Task GetAccountAlbums_ReturnsBadRequest_WhenApiKeyMissing()
         {
             var client = CreateAdminClient();

@@ -1,6 +1,6 @@
 import { get } from 'svelte/store';
 import * as api from '$lib/immichFrameApi';
-import type { AccountAlbumDto, ServerAccountSettings, ServerSettings } from '$lib/immichFrameApi';
+import type { ServerAccountSettings, ServerSettings } from '$lib/immichFrameApi';
 import { adminPasswordStore } from '$lib/stores/admin.store';
 
 // Every admin endpoint authenticates with the dedicated admin password rather
@@ -33,11 +33,63 @@ export function testAccount(account: ServerAccountSettings) {
 }
 
 export function getAccountAlbums(account: ServerAccountSettings) {
-	return api.getAccountAlbums(account, authOpts());
+	return api.getAccountAlbums(cleanAccount(account), authOpts());
 }
 
-export function previewAccountAsset(account: ServerAccountSettings, assetId: string) {
-	return api.previewAsset({ account, assetId }, authOpts());
+export function previewAccountAsset(
+	account: ServerAccountSettings,
+	assetId: string,
+	signal?: AbortSignal
+) {
+	return api.previewAsset({ account: cleanAccount(account), assetId }, { ...authOpts(), signal });
+}
+
+/** Extracts a human-readable detail message from an error response (including Blob ProblemDetails). */
+export async function readErrorDetail(data: unknown): Promise<string | null> {
+	if (!data) return null;
+
+	if (data instanceof Blob) {
+		try {
+			const text = (await data.text()).trim();
+			if (!text) return null;
+			try {
+				const parsed = JSON.parse(text) as { detail?: string; title?: string };
+				return parsed.detail || parsed.title || null;
+			} catch {
+				return text;
+			}
+		} catch {
+			return null;
+		}
+	}
+
+	if (typeof data === 'object') {
+		const record = data as { detail?: string; title?: string };
+		return record.detail || record.title || null;
+	}
+
+	return typeof data === 'string' && data.trim() ? data : null;
+}
+
+const guidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const guidListKeys = new Set<keyof ServerAccountSettings>([
+	'albums',
+	'excludedAlbums',
+	'excludedAssets',
+	'people'
+]);
+
+function cleanAccount(account: ServerAccountSettings): ServerAccountSettings {
+	const cleaned = dropEmpty(account);
+	for (const key of guidListKeys) {
+		const value = cleaned[key];
+		if (Array.isArray(value)) {
+			(cleaned as Record<string, unknown>)[key] = value.filter(
+				(item): item is string => typeof item === 'string' && guidPattern.test(item)
+			);
+		}
+	}
+	return cleaned;
 }
 
 // Drop empty values so the server falls back to its defaults instead of
