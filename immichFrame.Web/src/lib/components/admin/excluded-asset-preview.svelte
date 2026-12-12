@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onDestroy, untrack } from 'svelte';
+	import { onDestroy } from 'svelte';
 	import { mdiDelete, mdiImageOffOutline, mdiPlus, mdiRefresh } from '@mdi/js';
 	import { Alert, Button, HelperText, Icon, IconButton, Input, LoadingSpinner } from '@immich/ui';
 	import type { ServerAccountSettings } from '$lib/immichFrameApi';
@@ -17,30 +17,24 @@
 	const validAssetIds = $derived(allAssetIds.filter((assetId) => guidPattern.test(assetId)));
 	const invalidAssetIds = $derived(allAssetIds.filter((assetId) => !guidPattern.test(assetId)));
 
+	const pageSize = 50;
+	let page = $state(0);
+	const pageCount = $derived(Math.max(1, Math.ceil(validAssetIds.length / pageSize)));
+	const currentPage = $derived(Math.min(page, pageCount - 1));
+	const pageAssetIds = $derived(
+		validAssetIds.slice(currentPage * pageSize, (currentPage + 1) * pageSize)
+	);
+
 	let newAssetId = $state('');
 	let inputError = $state<string | null>(null);
 	let selectedId = $state('');
 	let loading = $state(false);
 	let error = $state<string | null>(null);
 	let imageUrl = $state<string | null>(null);
-	let refreshTick = $state(0);
 
-	// Keep the object URL outside reactive $state so revoking it inside loadPreview
-	// never registers a dependency that re-triggers the preview $effect.
 	let activeBlobUrl: string | null = null;
+	let activeController: AbortController | null = null;
 	let requestGeneration = 0;
-
-	const previewTarget = $derived(
-		selectedId && guidPattern.test(selectedId)
-			? {
-					assetId: selectedId,
-					serverUrl: account.immichServerUrl ?? '',
-					apiKey: account.apiKey ?? '',
-					apiKeyFile: account.apiKeyFile ?? '',
-					tick: refreshTick
-				}
-			: null
-	);
 
 	function revokeActiveBlobUrl() {
 		if (activeBlobUrl) {
@@ -48,6 +42,20 @@
 			activeBlobUrl = null;
 		}
 		imageUrl = null;
+	}
+
+	function resetPreview() {
+		activeController?.abort();
+		activeController = null;
+		requestGeneration++;
+		revokeActiveBlobUrl();
+		loading = false;
+		error = null;
+	}
+
+	function selectAsset(assetId: string) {
+		resetPreview();
+		selectedId = assetId;
 	}
 
 	function addAsset(event: SubmitEvent) {
@@ -62,21 +70,26 @@
 			return;
 		}
 
-		const existing = validAssetIds.find((id) => id.toLowerCase() === trimmed.toLowerCase());
-		if (existing) {
-			selectedId = existing;
+		const existingIndex = validAssetIds.findIndex(
+			(id) => id.toLowerCase() === trimmed.toLowerCase()
+		);
+		if (existingIndex !== -1) {
+			page = Math.floor(existingIndex / pageSize);
+			selectAsset(validAssetIds[existingIndex]);
 			newAssetId = '';
 			inputError = null;
 			return;
 		}
 
+		page = Math.floor(validAssetIds.length / pageSize);
 		account.excludedAssets = [...allAssetIds, trimmed];
-		selectedId = trimmed;
+		selectAsset(trimmed);
 		newAssetId = '';
 		inputError = null;
 	}
 
 	function removeAsset(assetId: string) {
+		if (selectedId === assetId) selectAsset('');
 		account.excludedAssets = allAssetIds.filter((id) => id !== assetId);
 	}
 
@@ -84,21 +97,20 @@
 		account.excludedAssets = validAssetIds;
 	}
 
-	async function loadPreview(assetId: string, signal: AbortSignal) {
-		const generation = ++requestGeneration;
-		revokeActiveBlobUrl();
-		error = null;
-
-		if (!assetId) {
-			loading = false;
-			return;
-		}
+	async function loadPreview() {
+		resetPreview();
+		const assetId = selectedId;
+		if (!assetId) return;
 
 		if (!account.immichServerUrl || (!account.apiKey && !account.apiKeyFile)) {
 			error = 'Enter Immich server URL and API key (or API key file) above to preview images.';
-			loading = false;
 			return;
 		}
+
+		const controller = new AbortController();
+		activeController = controller;
+		const { signal } = controller;
+		const generation = requestGeneration;
 
 		loading = true;
 		try {
@@ -126,38 +138,23 @@
 			}
 		} finally {
 			if (!signal.aborted && generation === requestGeneration) {
+				activeController = null;
 				loading = false;
 			}
 		}
 	}
 
 	$effect(() => {
-		if (validAssetIds.length === 0) {
-			if (selectedId !== '') {
-				selectedId = '';
-			}
-		} else if (!validAssetIds.includes(selectedId)) {
-			selectedId = validAssetIds[0];
-		}
+		if (page !== currentPage) page = currentPage;
 	});
 
 	$effect(() => {
-		const target = previewTarget;
-		const controller = new AbortController();
-
-		untrack(() => {
-			void loadPreview(target?.assetId ?? '', controller.signal);
-		});
-
-		return () => {
-			controller.abort();
-		};
+		if (selectedId && !validAssetIds.includes(selectedId)) {
+			selectAsset('');
+		}
 	});
 
-	onDestroy(() => {
-		requestGeneration++;
-		revokeActiveBlobUrl();
-	});
+	onDestroy(resetPreview);
 </script>
 
 <div class="mt-4 flex flex-col gap-3">
@@ -165,7 +162,7 @@
 		<div>
 			<h4 class="text-base font-semibold text-gray-900 dark:text-gray-100">Blocked photos</h4>
 			<p class="text-xs text-gray-500 dark:text-gray-400">
-				Manage excluded asset IDs and preview blocklisted images for this account.
+				Manage excluded asset IDs. Images load only when you click Load preview.
 			</p>
 		</div>
 
@@ -180,9 +177,9 @@
 					color="secondary"
 					size="small"
 					{loading}
-					onclick={() => refreshTick++}
+					onclick={loadPreview}
 				>
-					Refresh preview
+					{imageUrl ? 'Refresh preview' : 'Load preview'}
 				</Button>
 			{/if}
 		</div>
@@ -225,7 +222,8 @@
 			class="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)] divide-y sm:divide-y-0 sm:divide-x divide-gray-200 dark:divide-gray-700"
 		>
 			<div class="max-h-72 min-h-64 divide-y divide-gray-100 overflow-y-auto dark:divide-gray-800">
-				{#each validAssetIds as assetId (assetId)}
+				<!-- Key by row position so duplicate IDs in existing settings remain valid. -->
+				{#each pageAssetIds as assetId, index (index)}
 					{@const isSelected = selectedId === assetId}
 					<div
 						class="flex items-center justify-between gap-2 px-3 py-2 transition-colors {isSelected
@@ -235,7 +233,7 @@
 						<button
 							type="button"
 							class="min-w-0 flex-1 text-left"
-							onclick={() => (selectedId = assetId)}
+							onclick={() => selectAsset(assetId)}
 						>
 							<span
 								class="block truncate font-mono text-xs {isSelected
@@ -274,7 +272,7 @@
 					>
 						<Icon icon={mdiImageOffOutline} size="2rem" />
 						<p class="text-sm text-gray-500 dark:text-gray-400">
-							Select a blocklisted ID to preview its image.
+							Select a blocklisted ID, then click Load preview.
 						</p>
 					</div>
 				{:else if loading}
@@ -290,11 +288,15 @@
 							variant="outline"
 							color="secondary"
 							size="small"
-							onclick={() => refreshTick++}
+							onclick={loadPreview}
 						>
 							Retry
 						</Button>
 					</div>
+				{:else if !imageUrl}
+					<p class="text-sm text-gray-500 dark:text-gray-400">
+						Click Load preview to view the selected image.
+					</p>
 				{:else if imageUrl}
 					<img
 						src={imageUrl}
@@ -311,6 +313,37 @@
 			</div>
 		</div>
 	</div>
+
+	{#if validAssetIds.length > 0}
+		<div
+			class="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500 dark:text-gray-400"
+		>
+			<span>
+				{currentPage * pageSize + 1}–{Math.min((currentPage + 1) * pageSize, validAssetIds.length)}
+				of {validAssetIds.length} IDs · Page {currentPage + 1} of {pageCount}
+			</span>
+			<div class="flex gap-2">
+				<Button
+					variant="outline"
+					color="secondary"
+					size="small"
+					disabled={currentPage === 0}
+					onclick={() => (page = currentPage - 1)}
+				>
+					Previous
+				</Button>
+				<Button
+					variant="outline"
+					color="secondary"
+					size="small"
+					disabled={currentPage === pageCount - 1}
+					onclick={() => (page = currentPage + 1)}
+				>
+					Next
+				</Button>
+			</div>
+		</div>
+	{/if}
 
 	{#if invalidAssetIds.length > 0}
 		<div

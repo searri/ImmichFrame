@@ -17,6 +17,7 @@
 
 	let testing = $state(false);
 	let testResult: { success: boolean; message: string } | null = $state(null);
+	let showBlockedPhotos = $state(false);
 
 	async function test() {
 		testing = true;
@@ -80,7 +81,18 @@
 		</div>
 
 		<div class="mt-6 border-t border-gray-200 dark:border-gray-700 pt-2">
-			<ExcludedAssetPreview {account} />
+			<Button
+				variant="outline"
+				color="secondary"
+				size="small"
+				aria-expanded={showBlockedPhotos}
+				onclick={() => (showBlockedPhotos = !showBlockedPhotos)}
+			>
+				{showBlockedPhotos ? 'Close blocked photos' : 'Manage blocked photos'}
+			</Button>
+			{#if showBlockedPhotos}
+				<ExcludedAssetPreview {account} />
+			{/if}
 		</div>
 	</CardBody>
 </Card>
